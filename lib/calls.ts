@@ -5,6 +5,10 @@ export type CallRequest = {
   name: string;
   handle: string;
   note: string;
+  // Shown as "Fan since Aug 2026".
+  fanSince: string;
+  // What the fan wrote when booking. Cards show the first sentence.
+  message: string;
   type: CallType;
   minutes: number;
   price: number;
@@ -38,6 +42,8 @@ export const SAMPLE_REQUESTS: CallRequest[] = [
     name: "Priya Sharma",
     handle: "@priya.wellness",
     note: "First-time booking",
+    fanSince: "Aug 2026",
+    message: "Excited to chat about my wellness routine — first time booking! I’d love tips on building a morning habit.",
     type: "Video",
     minutes: 30,
     price: 1500,
@@ -53,6 +59,8 @@ export const SAMPLE_REQUESTS: CallRequest[] = [
     name: "Rohan Mehta",
     handle: "@rohan.lifts",
     note: "Booked 2 calls before",
+    fanSince: "Mar 2026",
+    message: "Quick fitness Q&A, following up on your last reel.",
     type: "Voice",
     minutes: 15,
     price: 800,
@@ -84,3 +92,13 @@ export const JOIN_WINDOW_MINUTES = 10;
 export const NOTICE_MINUTES = 30;
 
 export const formatPrice = (price: number) => `₹${price.toLocaleString("en-IN")}`;
+
+// "4:00 – 4:30 PM" → "4:00 PM"
+export const getStartTime = (time: string) => {
+  const [start] = time.split(" – ");
+  return /[AP]M$/.test(start) ? start : `${start} ${time.slice(-2)}`;
+};
+
+// The first sentence of a message, for cards.
+export const getFirstSentence = (message: string) =>
+  message.split(/(?<=[.!?])\s/)[0];

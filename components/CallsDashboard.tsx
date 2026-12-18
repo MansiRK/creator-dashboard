@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   BroadcastIcon,
   ClockIcon,
@@ -10,7 +10,9 @@ import {
   TrendIcon,
   VideoIcon,
 } from "@/components/CallIcons";
+import DeclineRequestModal from "@/components/DeclineRequestModal";
 import Icon from "@/components/Icon";
+import RequestPanel from "@/components/RequestPanel";
 import {
   formatStarted,
   formatTime,
@@ -30,6 +32,7 @@ import {
   SAMPLE_UPCOMING,
   STATS,
   formatPrice,
+  getFirstSentence,
   type CallRequest,
   type CallType,
   type UpcomingCall,
@@ -45,14 +48,36 @@ const DARK_BUTTON =
 const RED_BUTTON =
   "flex cursor-pointer items-center justify-center gap-[6px] rounded-[9px] bg-[#D94848] font-semibold text-white hover:bg-[#C93E3E]";
 
+const TOAST_DURATION = 6000;
+
 // Today's call, timed by the demo clock.
 type TimedCall = { call: UpcomingCall; start: number; phase: CallPhase; now: number };
 
 const CallsDashboard = () => {
-  const [calls, setCalls] = useState(
-    () => getCurrentAccount()?.calls ?? { requests: SAMPLE_REQUESTS, upcoming: SAMPLE_UPCOMING },
-  );
+  const [calls, setCalls] = useState(() => {
+    const stored = getCurrentAccount()?.calls;
+    if (!stored) return { requests: SAMPLE_REQUESTS, upcoming: SAMPLE_UPCOMING };
+    // Saved before requests had messages: fill in what's missing.
+    return {
+      ...stored,
+      requests: stored.requests.map((request) => ({
+        ...SAMPLE_REQUESTS.find(({ id }) => id === request.id),
+        ...request,
+      })),
+    };
+  });
   const { requests, upcoming } = calls;
+  // The request open in the side panel, and the one being declined.
+  const [viewing, setViewing] = useState<CallRequest | null>(null);
+  const [declining, setDeclining] = useState<CallRequest | null>(null);
+  // The last declined request and where it was, so it can be undone.
+  const [declined, setDeclined] = useState<{ request: CallRequest; index: number; key: number } | null>(null);
+
+  useEffect(() => {
+    if (!declined) return;
+    const timer = setTimeout(() => setDeclined(null), TOAST_DURATION);
+    return () => clearTimeout(timer);
+  }, [declined]);
 
   const saveCalls = (next: typeof calls) => {
     setCalls(next);
@@ -71,7 +96,22 @@ const CallsDashboard = () => {
   const shownUpcoming =
     next?.phase === "ended" ? upcoming.filter((call) => call !== todayCall) : upcoming;
 
+  const handleDecline = (request: CallRequest) => {
+    saveCalls({ requests: removeRequest(request), upcoming });
+    setDeclining(null);
+    setDeclined({ request, index: requests.findIndex(({ id }) => id === request.id), key: Date.now() });
+  };
+
+  const handleUndo = () => {
+    if (!declined) return;
+    const restored = [...requests];
+    restored.splice(declined.index, 0, declined.request);
+    saveCalls({ requests: restored, upcoming });
+    setDeclined(null);
+  };
+
   const handleAccept = (request: CallRequest) => {
+    setViewing(null);
     saveCalls({
       requests: removeRequest(request),
       upcoming: [
@@ -174,8 +214,10 @@ const CallsDashboard = () => {
                   <RequestCard
                     key={request.id}
                     request={request}
+                    isSelected={viewing?.id === request.id}
+                    onView={() => setViewing(request)}
                     onAccept={() => handleAccept(request)}
-                    onDecline={() => saveCalls({ requests: removeRequest(request), upcoming })}
+                    onDecline={() => setDeclining(request)}
                   />
                 ))}
               </ul>
@@ -198,6 +240,50 @@ const CallsDashboard = () => {
           </section>
         </div>
       </div>
+
+      {viewing && (
+        <RequestPanel
+          request={viewing}
+          onClose={() => setViewing(null)}
+          onAccept={() => handleAccept(viewing)}
+          onDecline={() => {
+            setViewing(null);
+            setDeclining(viewing);
+          }}
+        />
+      )}
+
+      {declining && (
+        <DeclineRequestModal
+          request={declining}
+          onCancel={() => setDeclining(null)}
+          onDecline={() => handleDecline(declining)}
+        />
+      )}
+
+      {declined && (
+        <p
+          key={declined.key}
+          className="fixed bottom-[24px] left-1/2 z-50 flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-[10px] rounded-[10px] bg-[#1A9E58] px-[16px] py-[11px] text-[13px] leading-[18px] font-medium text-white shadow-[0_8px_24px_rgba(24,23,29,0.18)]"
+        >
+          <Icon name="Check-white" size={14} />
+          <span>
+            Request declined · {declined.request.name.split(" ")[0]} is refunded {formatPrice(declined.request.price)}
+          </span>
+          <button
+            type="button"
+            onClick={handleUndo}
+            className="ml-[6px] cursor-pointer font-semibold underline underline-offset-2"
+          >
+            Undo
+          </button>
+        </p>
+      )}
+      <p role="status" className="sr-only">
+        {declined
+          ? `Request declined. ${declined.request.name.split(" ")[0]} is refunded ${formatPrice(declined.request.price)}.`
+          : ""}
+      </p>
     </>
   );
 };
@@ -281,12 +367,19 @@ const Avatar = ({ name, size }: { name: string; size: number }) => (
 
 type RequestCardProps = {
   request: CallRequest;
+  // Open in the side panel.
+  isSelected: boolean;
+  onView: () => void;
   onAccept: () => void;
   onDecline: () => void;
 };
 
-const RequestCard = ({ request, onAccept, onDecline }: RequestCardProps) => (
-  <li className="rounded-[14px] border border-[#EDEDF1] px-[16px] pt-[22px] pb-[20px] sm:px-[20px]">
+const RequestCard = ({ request, isSelected, onView, onAccept, onDecline }: RequestCardProps) => (
+  <li
+    className={`rounded-[14px] border px-[16px] pt-[22px] pb-[20px] sm:px-[20px] ${
+      isSelected ? "border-[#18171D]" : "border-[#EDEDF1]"
+    }`}
+  >
     <div className="flex items-start gap-[10px]">
       <Avatar name={request.name} size={24} />
       <div className="min-w-0 flex-1">
@@ -318,8 +411,13 @@ const RequestCard = ({ request, onAccept, onDecline }: RequestCardProps) => (
         {request.otherRequests} other {request.otherRequests === 1 ? "request" : "requests"} for this time · the first one you accept gets the slot
       </p>
     ) : null}
+    {request.message && (
+      <p className="mt-[10px] text-[12.5px] leading-[18px] text-[#5F5F69]">
+        “{getFirstSentence(request.message)}”
+      </p>
+    )}
     <div className="mt-[16px] flex flex-wrap items-center justify-between gap-[10px]">
-      <button type="button" className="flex cursor-pointer items-center gap-[5px] text-[12.5px] font-medium text-[#383444] hover:text-[#18171D]">
+      <button type="button" onClick={onView} className="flex cursor-pointer items-center gap-[5px] text-[12.5px] font-medium text-[#383444] hover:text-[#18171D]">
         View details
         <Icon name="CaretDown" size={9} className="-rotate-90" />
       </button>
